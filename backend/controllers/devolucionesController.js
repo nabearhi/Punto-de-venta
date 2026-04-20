@@ -14,7 +14,7 @@ const ensureDevolucionesTable = async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS devoluciones (
       id              BIGINT AUTO_INCREMENT PRIMARY KEY,
-      ticket_original VARCHAR(60)  NOT NULL,
+      numero_venta    VARCHAR(60)  NOT NULL,
       producto_id     INT          NULL,
       producto_nombre VARCHAR(200) NOT NULL,
       talla           VARCHAR(20)  NOT NULL DEFAULT 'N/A',
@@ -30,7 +30,7 @@ const ensureDevolucionesTable = async () => {
       hora_devolucion  TIME        NOT NULL,
       created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_fecha (fecha_devolucion),
-      INDEX idx_ticket (ticket_original)
+      INDEX idx_numero (numero_venta)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
 
@@ -38,18 +38,15 @@ const ensureDevolucionesTable = async () => {
 };
 
 /* ================================================
-   GET /api/devoluciones/ticket/:numero
-   Busca la venta por número de ticket en
-   asistente_movimientos y productos.
+   GET /api/devoluciones/venta/:numero
    ================================================ */
-export const getVentaPorTicket = async (req, res) => {
+export const getVentaPorNumero = async (req, res) => {
   try {
     const numero = String(req.params.numero || '').trim();
     if (!numero) {
-      return res.status(400).json({ message: 'Número de ticket requerido.' });
+      return res.status(400).json({ message: 'Número de venta requerido.' });
     }
 
-    /* Busca en movimientos con source='caja' cuyo event_key contiene el ticket */
     const [movRows] = await pool.query(
       `SELECT modelo, monto, cantidad
        FROM asistente_movimientos
@@ -62,12 +59,11 @@ export const getVentaPorTicket = async (req, res) => {
     );
 
     if (movRows.length === 0) {
-      return res.status(404).json({ message: 'Ticket no encontrado.' });
+      return res.status(404).json({ message: 'Venta no encontrada.' });
     }
 
     const mov = movRows[0];
 
-    /* Intenta encontrar el producto en la tabla productos por nombre de modelo */
     const [prodRows] = await pool.query(
       `SELECT p.id_producto, p.modelo, p.tallas, p.colores, p.precio, p.stock
        FROM productos p
@@ -78,12 +74,8 @@ export const getVentaPorTicket = async (req, res) => {
 
     const prod = prodRows[0] || null;
 
-    const tallas = prod?.tallas
-      ? prod.tallas.split(',').map(t => t.trim()).filter(Boolean)
-      : [];
-    const colores = prod?.colores
-      ? prod.colores.split(',').map(c => c.trim()).filter(Boolean)
-      : [];
+    const tallas = prod?.tallas ? prod.tallas.split(',').map(t => t.trim()) : [];
+    const colores = prod?.colores ? prod.colores.split(',').map(c => c.trim()) : [];
 
     return res.json({
       producto: {
@@ -98,64 +90,13 @@ export const getVentaPorTicket = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('Error en getVentaPorTicket:', err.message);
-    return res.status(500).json({ message: 'Error del servidor.' });
-  }
-};
-
-/* ================================================
-   GET /api/devoluciones/stats/hoy
-   ================================================ */
-export const getStatsDevolucionesHoy = async (req, res) => {
-  try {
-    await ensureDevolucionesTable();
-
-    const hoy        = inicioDia();
-    const manana     = new Date(hoy); manana.setDate(manana.getDate() + 1);
-    const ayer       = new Date(hoy); ayer.setDate(ayer.getDate() - 1);
-    const inicioMesD = inicioMes();
-    const inicioSigM = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1);
-
-    const [[rowHoy]]  = await pool.query(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(monto), 0) AS monto
-       FROM devoluciones
-       WHERE fecha_devolucion >= ? AND fecha_devolucion < ?`,
-      [hoy, manana]
-    );
-
-    const [[rowAyer]] = await pool.query(
-      `SELECT COUNT(*) AS total
-       FROM devoluciones
-       WHERE fecha_devolucion >= ? AND fecha_devolucion < ?`,
-      [ayer, hoy]
-    );
-
-    const [[rowMes]]  = await pool.query(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(monto), 0) AS monto
-       FROM devoluciones
-       WHERE fecha_devolucion >= ? AND fecha_devolucion < ?`,
-      [inicioMesD, inicioSigM]
-    );
-
-    const devHoy  = Number(rowHoy.total  || 0);
-    const devAyer = Number(rowAyer.total || 0);
-
-    return res.json({
-      devolucionesHoy:      devHoy,
-      dineroRetiradoHoy:    Number(rowHoy.monto  || 0),
-      devolucionesMes:      Number(rowMes.total  || 0),
-      dineroRetiradoMes:    Number(rowMes.monto  || 0),
-      variacionHoy:         devHoy - devAyer,
-    });
-  } catch (err) {
-    console.error('Error en getStatsDevolucionesHoy:', err.message);
+    console.error('Error en getVentaPorNumero:', err.message);
     return res.status(500).json({ message: 'Error del servidor.' });
   }
 };
 
 /* ================================================
    GET /api/devoluciones/hoy
-   Últimas devoluciones del día (límite 10)
    ================================================ */
 export const getDevolucionesHoy = async (req, res) => {
   try {
@@ -165,7 +106,7 @@ export const getDevolucionesHoy = async (req, res) => {
     const manana = new Date(hoy); manana.setDate(manana.getDate() + 1);
 
     const [rows] = await pool.query(
-      `SELECT id, ticket_original AS ticketOriginal, producto_nombre AS productoNombre,
+      `SELECT id, numero_venta AS numeroVenta, producto_nombre AS productoNombre,
               talla, color, monto, motivo, estado,
               TIME_FORMAT(hora_devolucion, '%H:%i') AS hora
        FROM devoluciones
@@ -184,7 +125,6 @@ export const getDevolucionesHoy = async (req, res) => {
 
 /* ================================================
    GET /api/devoluciones/motivos/frecuentes
-   Top 5 motivos del mes actual
    ================================================ */
 export const getMotivosFrecuentes = async (req, res) => {
   try {
@@ -215,14 +155,13 @@ export const getMotivosFrecuentes = async (req, res) => {
 
 /* ================================================
    GET /api/devoluciones/ultimo-retiro
-   La devolución más reciente para la alerta
    ================================================ */
 export const getUltimoRetiro = async (req, res) => {
   try {
     await ensureDevolucionesTable();
 
     const [rows] = await pool.query(
-      `SELECT ticket_original AS ticketOriginal,
+      `SELECT numero_venta AS numeroVenta,
               producto_nombre AS productoNombre,
               monto,
               atendido_por    AS atendidoPor,
@@ -243,14 +182,13 @@ export const getUltimoRetiro = async (req, res) => {
 
 /* ================================================
    POST /api/devoluciones
-   Registra la devolución y descuenta stock
    ================================================ */
 export const registrarDevolucion = async (req, res) => {
   try {
     await ensureDevolucionesTable();
 
     const {
-      ticketOriginal,
+      numeroVenta,
       productoId,
       productoNombre,
       talla        = 'N/A',
@@ -263,10 +201,9 @@ export const registrarDevolucion = async (req, res) => {
       atendidoPor,
     } = req.body || {};
 
-    /* Validaciones básicas */
-    if (!ticketOriginal) return res.status(400).json({ message: 'El número de ticket es obligatorio.' });
-    if (!motivo)         return res.status(400).json({ message: 'El motivo de devolución es obligatorio.' });
-    if (!atendidoPor)    return res.status(400).json({ message: 'El campo atendido por es obligatorio.' });
+    if (!numeroVenta) return res.status(400).json({ message: 'El número de venta es obligatorio.' });
+    if (!motivo)      return res.status(400).json({ message: 'El motivo de devolución es obligatorio.' });
+    if (!atendidoPor) return res.status(400).json({ message: 'El campo atendido por es obligatorio.' });
     if (!monto || Number(monto) <= 0) return res.status(400).json({ message: 'El monto debe ser mayor a 0.' });
 
     const nombreFinal = productoNombre
@@ -281,12 +218,12 @@ export const registrarDevolucion = async (req, res) => {
 
     const [result] = await pool.query(
       `INSERT INTO devoluciones
-        (ticket_original, producto_id, producto_nombre, talla, color, sku,
+        (numero_venta, producto_id, producto_nombre, talla, color, sku,
          motivo, observaciones, tipo_reembolso, monto, atendido_por,
          estado, fecha_devolucion, hora_devolucion)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completada', ?, ?)`,
       [
-        ticketOriginal,
+        numeroVenta,
         productoId || null,
         nombreFinal,
         talla,
@@ -302,36 +239,17 @@ export const registrarDevolucion = async (req, res) => {
       ]
     );
 
-    /* Registra en asistente_movimientos para que aparezca en reportes */
-    await pool.query(
-      `INSERT IGNORE INTO asistente_movimientos
-        (event_key, tipo, fecha_evento, modelo, categoria, cantidad, monto, registrado_por, source)
-       VALUES (?, 'entrada', NOW(), ?, 'Devolución', 1, ?, ?, 'devolucion')`,
-      [
-        `devolucion|${result.insertId}|${ticketOriginal}`,
-        nombreFinal,
-        Number(monto),
-        atendidoPor,
-      ]
+    // Registrar movimiento para reportes
+    await pool.query( 
+      `INSERT INTO asistente_movimientos
+        (tipo, source, event_key, modelo, monto, cantidad, fecha_evento)
+       VALUES
+        ('retiro', 'devoluciones', ?, ?, 1, NOW())`,
+      [`retiro|${numeroVenta}|${result.insertId}`, nombreFinal, Number(monto)]
     );
-
-    /* Retorna el último retiro para actualizar la alerta en el front */
-    const retiro = {
-      ticketOriginal,
-      productoNombre: nombreFinal,
-      monto: Number(monto),
-      atendidoPor,
-      hora: ahora.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    return res.status(201).json({
-      ok: true,
-      message: 'Devolución registrada correctamente.',
-      id: result.insertId,
-      retiro,
-    });
+    return res.status(201).json({ message: 'Devolución registrada exitosamente.' });
   } catch (err) {
     console.error('Error en registrarDevolucion:', err.message);
     return res.status(500).json({ message: 'Error del servidor.' });
   }
-};
+}

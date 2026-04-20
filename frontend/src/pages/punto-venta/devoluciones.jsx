@@ -6,7 +6,7 @@ import {
   getDevolucionesHoy,
   getMotivosFrecuentes,
   getUltimoRetiro,
-  getVentaPorTicket,
+  getVentaPorNumero,
   registrarDevolucion,
 } from '../../api/devoluciones';
 import '../../styles/styles-POS/devoluciones.css';
@@ -25,7 +25,7 @@ const COLORES_BARRAS = ['#6366f1', '#f59e0b', '#22c55e', '#ef4444', '#8b5cf6'];
 
 /* ---- Estado inicial del formulario ---- */
 const FORM_INICIAL = {
-  ticketOriginal: '',
+  numeroVenta: '',
   motivo: '',
   observaciones: '',
   tipoReembolso: 'Efectivo (retiro de caja)',
@@ -72,7 +72,7 @@ export default function DevolucionesPage() {
   /* ---- Formulario ---- */
   const [form, setForm]                         = useState(FORM_INICIAL);
   const [productoEncontrado, setProducto]       = useState(null);
-  const [buscandoTicket, setBuscandoTicket]     = useState(false);
+  const [buscandoVenta, setBuscandoVenta]     = useState(false);
   const [enviando, setEnviando]                 = useState(false);
   const [mensajeExito, setMensajeExito]         = useState(null);
   const [errorForm, setErrorForm]               = useState(null);
@@ -107,45 +107,37 @@ export default function DevolucionesPage() {
     cargarDatos();
   }, [cargarDatos]);
 
-  /* ================================================
-     BUSCAR TICKET CON DEBOUNCE (500ms)
-     ================================================ */
+  
   useEffect(() => {
-    if (!form.ticketOriginal || form.ticketOriginal.length < 3) {
+    if (!form.numeroVenta || form.numeroVenta.length < 3) {
       setProducto(null);
       return;
     }
 
     const timer = setTimeout(async () => {
       try {
-        setBuscandoTicket(true);
-        const { data } = await getVentaPorTicket(form.ticketOriginal);
+        setBuscandoVenta(true);
+        const { data } = await getVentaPorNumero(form.numeroVenta);
         setProducto(data.producto ?? null);
       } catch {
         setProducto(null);
       } finally {
-        setBuscandoTicket(false);
+        setBuscandoVenta(false);
       }
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [form.ticketOriginal]);
+  }, [form.numeroVenta]);
 
-  /* ================================================
-     CAMBIOS DEL FORMULARIO
-     ================================================ */
   const handleChange = (campo, valor) => {
     setForm(prev => ({ ...prev, [campo]: valor }));
     setErrorForm(null);
     setMensajeExito(null);
   };
 
-  /* ================================================
-     ENVIAR DEVOLUCIÓN
-     ================================================ */
   const confirmarDevolucion = async () => {
-    if (!form.ticketOriginal)    return setErrorForm('Ingresa el número de ticket.');
-    if (!productoEncontrado)     return setErrorForm('No se encontró el producto del ticket.');
+    if (!form.numeroVenta)    return setErrorForm('Ingresa el número de venta.');
+    if (!productoEncontrado)     return setErrorForm('No se encontró el producto de la venta.');
     if (!form.motivo)            return setErrorForm('Selecciona un motivo de devolución.');
 
     const monto = productoEncontrado.precio - (productoEncontrado.descuento ?? 0);
@@ -155,7 +147,7 @@ export default function DevolucionesPage() {
       setErrorForm(null);
 
       const payload = {
-        ticketOriginal:  form.ticketOriginal,
+        numeroVenta:  form.numeroVenta,
         productoId:      productoEncontrado.id,
         productoNombre:  productoEncontrado.nombre,
         talla:           productoEncontrado.talla,
@@ -170,7 +162,7 @@ export default function DevolucionesPage() {
 
       const { data } = await registrarDevolucion(payload);
 
-      const msg = `Se retiraron $${monto.toLocaleString('es-MX')} MXN de caja por devolución del ticket ${form.ticketOriginal}.`;
+      const msg = `Se retiraron $${monto.toLocaleString('es-MX')} MXN de caja por devolución de la venta ${form.numeroVenta}.`;
       setMensajeExito(msg);
       setUltimoRetiro(data.retiro ?? null);
       setForm(FORM_INICIAL);
@@ -267,32 +259,6 @@ export default function DevolucionesPage() {
             </div>
           </div>
         )}
-
-        {/* Stats */}
-        <div className="dev-stats">
-          <div className="dev-stat dev-stat-red">
-            <div className="dev-stat-lbl">Devoluciones hoy</div>
-            <div className="dev-stat-val dev-val-red">{stats?.devolucionesHoy ?? 0}</div>
-            <div className={`dev-stat-meta ${(stats?.variacionHoy ?? 0) > 0 ? 'dev-meta-red' : 'dev-meta-green'}`}>
-              {(stats?.variacionHoy ?? 0) >= 0 ? '↑' : '↓'} {Math.abs(stats?.variacionHoy ?? 0)} vs ayer
-            </div>
-          </div>
-          <div className="dev-stat dev-stat-red">
-            <div className="dev-stat-lbl">Dinero retirado hoy</div>
-            <div className="dev-stat-val dev-val-red">
-              ${Number(stats?.dineroRetiradoHoy ?? 0).toLocaleString('es-MX')}
-            </div>
-            <div className="dev-stat-meta">MXN · por devoluciones</div>
-          </div>
-          <div className="dev-stat dev-stat-amber">
-            <div className="dev-stat-lbl">Devoluciones del mes</div>
-            <div className="dev-stat-val dev-val-amber">{stats?.devolucionesMes ?? 0}</div>
-            <div className="dev-stat-meta">
-              ${Number(stats?.dineroRetiradoMes ?? 0).toLocaleString('es-MX')} MXN retirados
-            </div>
-          </div>
-        </div>
-
         {/* Columnas */}
         <div className="dev-cols">
 
@@ -309,8 +275,8 @@ export default function DevolucionesPage() {
                 <input
                   className="dev-inp-real"
                   placeholder="#VTA-0000"
-                  value={form.ticketOriginal}
-                  onChange={e => handleChange('ticketOriginal', e.target.value)}
+                  value={form.numeroVenta}
+                  onChange={e => handleChange('numeroVenta', e.target.value)}
                 />
               </div>
               <div className="dev-field">
@@ -334,8 +300,8 @@ export default function DevolucionesPage() {
 
             {/* Producto */}
             <div className="dev-lbl" style={{ marginBottom: 6 }}>Producto devuelto</div>
-            {buscandoTicket ? (
-              <div className="dev-product-buscando">Buscando ticket...</div>
+            {buscandoVenta ? (
+              <div className="dev-product-buscando">Buscando venta...</div>
             ) : productoEncontrado ? (
               <div className="dev-product-row">
                 <div className="dev-prod-thumb"><IconoZapato /></div>
@@ -351,7 +317,7 @@ export default function DevolucionesPage() {
               </div>
             ) : (
               <div className="dev-product-vacio">
-                Ingresa un número de ticket para buscar el producto
+                Ingresa un número de venta para buscar el producto
               </div>
             )}
 

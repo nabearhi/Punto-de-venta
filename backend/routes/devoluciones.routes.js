@@ -6,7 +6,7 @@ import {
   getStatsDevolucionesHoy,
   getMotivosFrecuentes,
   getUltimoRetiro,
-  getVentaPorTicket,
+  getVentaPorNumero,
 } from '../controllers/devolucionesController.js';
 
 const router = Router();
@@ -15,7 +15,7 @@ router.get('/stats/hoy',           protect, getStatsDevolucionesHoy);
 router.get('/motivos/frecuentes',  protect, getMotivosFrecuentes);
 router.get('/ultimo-retiro',       protect, getUltimoRetiro);
 router.get('/hoy',                 protect, getDevolucionesHoy);
-router.get('/ticket/:numero',      protect, getVentaPorTicket);
+router.get('/venta/:numero',      protect, getVentaPorNumero);
 router.post('/',                   protect, registrarDevolucion);
 
 export default router;
